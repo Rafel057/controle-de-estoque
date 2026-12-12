@@ -4,6 +4,9 @@ Aplicação web full-stack para controle de inventário de loja em tempo real, c
 
 Baseada no **Projeto C — Controle de Estoque** (preços em centavos, movimentações atômicas no PostgreSQL e alertas de estoque mínimo) e evoluída com navegação lateral de aplicativo, tela dedicada de reposição inteligente, histórico auditável de entradas/saídas, painéis deslizantes (drawers) e exportação CSV.
 
+> **Demonstração online (acesso rápido):** [https://rafel057.github.io/controle-de-estoque/](https://rafel057.github.io/controle-de-estoque/)  
+> *(Esta versão online é uma **demo estática no navegador** com persistência temporária via `localStorage`. Para utilizar todas as funcionalidades do back-end — API REST, movimentações atômicas e persistência real em PostgreSQL com Neon + Drizzle ORM — clone o repositório e siga as instruções em [Como executar localmente](#como-executar-localmente).)*
+
 ![Prévia do painel Controle de Estoque](docs/preview.png)
 
 ## Funcionalidades

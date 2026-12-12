@@ -7,6 +7,7 @@ import {
   Box,
   Check,
   Download,
+  ExternalLink,
   History,
   Menu,
   Moon,
@@ -22,6 +23,15 @@ import {
 import { AnalisePainel } from "@/components/AnalisePainel";
 import { MovimentacaoModal } from "@/components/MovimentacaoModal";
 import { ProdutoModal, type ProdutoFormPayload } from "@/components/ProdutoModal";
+import {
+  clientApagarProduto,
+  clientAtualizarProduto,
+  clientCriarProduto,
+  clientListarEstoque,
+  clientListarMovimentacoes,
+  clientMovimentarProduto,
+  clientResetarDemo,
+} from "@/lib/client-demo-store";
 import { brl, dataHoraCompleta } from "@/lib/format";
 import type {
   CategoriaResumo,
@@ -37,6 +47,9 @@ type FiltroStatus = "todos" | "baixo" | "esgotado" | "saudavel";
 type Ordenacao = "nome" | "menor_estoque" | "maior_valor" | "maior_preco" | "recentes";
 type FiltroMov = "todas" | "entrada" | "saida";
 type Tema = "claro" | "escuro";
+
+const IS_STATIC_DEMO = process.env.NEXT_PUBLIC_STATIC_DEMO === "true";
+const REPO_URL = "https://github.com/Rafel057/controle-de-estoque";
 
 const resumoInicial: ResumoEstoque = {
   totalProdutos: 0,
@@ -121,6 +134,16 @@ export function EstoqueDashboard() {
   }, []);
 
   const carregarEstoque = useCallback(async () => {
+    if (IS_STATIC_DEMO) {
+      const d = clientListarEstoque();
+      setProdutos(d.produtos);
+      setResumo(d.resumo);
+      setCategorias(d.categorias);
+      setMovRecentes(d.movimentacoesRecentes);
+      setModo("demo");
+      setCarregando(false);
+      return;
+    }
     try {
       const r = await fetch("/api/produtos", { cache: "no-store" });
       const d = await r.json();
@@ -138,6 +161,11 @@ export function EstoqueDashboard() {
   }, []);
 
   const carregarHistorico = useCallback(async () => {
+    if (IS_STATIC_DEMO) {
+      setHistorico(clientListarMovimentacoes());
+      setCarregandoHist(false);
+      return;
+    }
     setCarregandoHist(true);
     try {
       const r = await fetch("/api/movimentacoes?limite=100", { cache: "no-store" });
@@ -204,6 +232,24 @@ export function EstoqueDashboard() {
   }
 
   async function salvarProduto(dados: ProdutoFormPayload, idEdicao?: number): Promise<boolean> {
+    if (IS_STATIC_DEMO) {
+      if (idEdicao) {
+        const msgErro = clientAtualizarProduto(idEdicao, dados);
+        if (msgErro) {
+          setErro(msgErro);
+          return false;
+        }
+        piscarLinha(idEdicao);
+      } else {
+        clientCriarProduto(dados);
+      }
+      setErro("");
+      await carregarEstoque();
+      if (secao === "historico") await carregarHistorico();
+      mostrarToast(idEdicao ? `"${dados.nome}" atualizado` : `"${dados.nome}" cadastrado`);
+      return true;
+    }
+
     setSalvando(true);
     const ok = idEdicao
       ? await requisitar(`/api/produtos/${idEdicao}`, {
@@ -237,6 +283,24 @@ export function EstoqueDashboard() {
     quantidade: number,
     observacao = ""
   ): Promise<boolean> {
+    if (IS_STATIC_DEMO) {
+      const msgErro = clientMovimentarProduto(p.id, tipo, quantidade, observacao);
+      if (msgErro) {
+        setErro(msgErro);
+        return false;
+      }
+      setErro("");
+      await carregarEstoque();
+      if (secao === "historico") await carregarHistorico();
+      piscarLinha(p.id);
+      mostrarToast(
+        tipo === "entrada"
+          ? `+${quantidade} un. adicionadas em ${p.nome}`
+          : `−${quantidade} un. retiradas de ${p.nome}`
+      );
+      return true;
+    }
+
     setSalvando(true);
     const ok = await requisitar(`/api/produtos/${p.id}/movimentar`, {
       method: "PATCH",
@@ -257,11 +321,33 @@ export function EstoqueDashboard() {
 
   async function apagar(p: ProdutoDTO) {
     setConfirmandoDelete(null);
+    if (IS_STATIC_DEMO) {
+      const msgErro = clientApagarProduto(p.id);
+      if (msgErro) {
+        setErro(msgErro);
+        return;
+      }
+      setErro("");
+      await carregarEstoque();
+      if (secao === "historico") await carregarHistorico();
+      mostrarToast(`"${p.nome}" removido`);
+      return;
+    }
     const ok = await requisitar(`/api/produtos/${p.id}`, { method: "DELETE" });
     if (ok) mostrarToast(`"${p.nome}" removido`);
   }
 
   async function resetarDemo() {
+    if (IS_STATIC_DEMO) {
+      clientResetarDemo();
+      await carregarEstoque();
+      if (secao === "historico") await carregarHistorico();
+      setBusca("");
+      setFiltroStatus("todos");
+      setFiltroCategoria("todas");
+      mostrarToast("Dados de demonstração restaurados");
+      return;
+    }
     const ok = await requisitar("/api/demo/reset", { method: "POST" });
     if (ok) {
       setBusca("");
@@ -486,7 +572,13 @@ export function EstoqueDashboard() {
           >
             <span className="db-status-left">
               <span className={`status-dot ${modo === "neon" ? "ok" : "warn"}`} />
-              <span>{modo === "neon" ? "Neon PostgreSQL" : "Demo Local"}</span>
+              <span>
+                {IS_STATIC_DEMO
+                  ? "Demo Online"
+                  : modo === "neon"
+                    ? "Neon PostgreSQL"
+                    : "Demo Local"}
+              </span>
             </span>
           </div>
 
@@ -557,6 +649,28 @@ export function EstoqueDashboard() {
         </header>
 
         <main className="content">
+          {IS_STATIC_DEMO && (
+            <div className="demo-notice" role="note">
+              <div className="demo-notice-text">
+                <strong>Versão de demonstração online (acesso rápido no navegador)</strong>
+                <span>
+                  As alterações ficam salvas apenas no seu navegador (localStorage). Para rodar a
+                  versão completa com API REST, movimentações atômicas e banco PostgreSQL (Neon +
+                  Drizzle ORM), baixe o repositório e siga o README.
+                </span>
+              </div>
+              <a
+                href={REPO_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="demo-notice-link"
+              >
+                <span>Baixar versão completa</span>
+                <ExternalLink size={13} />
+              </a>
+            </div>
+          )}
+
           {erro && (
             <div className="error-banner" role="alert">
               <span>{erro}</span>
